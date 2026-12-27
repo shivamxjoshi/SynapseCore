@@ -1,23 +1,29 @@
-const statusText = document.querySelector("#engine-status");
-const statusBadge = document.querySelector(".status");
-const sourceStatus = document.querySelector("#source-status");
-const ideaStatus = document.querySelector("#idea-status");
+const byId = (id) => document.getElementById(id);
+const statusText = byId("engine-status");
+const statusBadge = byId("status-badge");
+const statusDot = byId("status-dot");
+const sourceStatus = byId("source-status");
+const ideaStatus = byId("idea-status");
 const metricsNodes = {
-  fired: document.querySelector("#fired"),
-  ops: document.querySelector("#ops"),
-  synapses: document.querySelector("#synapses"),
-  gain: document.querySelector("#gain"),
+  fired: byId("fired"),
+  ops: byId("ops"),
+  synapses: byId("synapses"),
+  gain: byId("gain"),
 };
-const canvas = document.querySelector("#network");
-const context = canvas.getContext("2d");
-const insightBox = document.querySelector("#insights");
-const boostButton = document.querySelector("#boost");
+const canvas = byId("network");
+const context = canvas?.getContext("2d");
+const insightBox = byId("insights");
+const boostButton = byId("boost");
+const ideaForm = byId("idea-form");
+const ideaInput = byId("idea");
+const ideaButton = byId("idea-submit");
 let engine;
 let engineKind = "fallback";
 let displayedInsights = "";
 let conceptNames = [];
 let recentDiscoveries = [];
 let ideaStatusTimer;
+let ideaSubmitting = false;
 
 class TypedArraySwarm {
   constructor() {
@@ -81,7 +87,7 @@ class TypedArraySwarm {
     }
     if (!best) return;
     const text = `A shared pattern is forming between “${this.nodes[best.left].label}” and “${this.nodes[best.right].label}”.`;
-    if (this.insights.at(-1)?.text !== text) {
+    if (this.insights[this.insights.length - 1]?.text !== text) {
       this.insights.push({ text, confidence: best.score });
       this.insights = this.insights.slice(-8);
     }
@@ -130,22 +136,25 @@ function majority3(a, b, c) {
 }
 
 async function loadEngine() {
+  engine = new TypedArraySwarm();
+  engineKind = "fallback";
   try {
     const wasm = await import("./pkg/synapse_core.js");
     await wasm.default();
-    engine = new wasm.WasmNeuralEngine();
+    const wasmEngine = new wasm.WasmNeuralEngine();
+    for (const concept of conceptNames) wasmEngine.feed_idea(concept);
+    engine = wasmEngine;
     engineKind = "wasm";
     statusText.textContent = "Rust + WebAssembly";
   } catch (error) {
-    engine = new TypedArraySwarm();
-    engineKind = "fallback";
     statusText.textContent = "Browser engine";
     console.info("WebAssembly bundle unavailable; using the typed-array engine.", error);
   }
-  statusBadge.classList.add("ready");
-  await loadLiveState();
+  statusBadge?.classList.add("ready");
+  statusDot?.setAttribute("data-ready", "true");
   refreshMetrics();
   animate();
+  await loadLiveState();
 }
 
 async function loadLiveState() {
@@ -172,6 +181,7 @@ async function loadLiveState() {
 }
 
 function refreshMetrics() {
+  if (!engine) return;
   const metrics = JSON.parse(engine.telemetry_json());
   metricsNodes.fired.textContent = Number(metrics.neurons_fired_total).toLocaleString();
   metricsNodes.ops.textContent = Number(metrics.ops_per_second).toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -272,6 +282,7 @@ function animate(now = 0) {
 }
 
 function drawNetwork(now = 0) {
+  if (!canvas || !context) return;
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
@@ -328,7 +339,7 @@ function drawNetwork(now = 0) {
   context.shadowBlur = 0;
 }
 
-boostButton.addEventListener("click", async () => {
+boostButton?.addEventListener("click", async () => {
   boostButton.disabled = true;
   const original = boostButton.innerHTML;
   let remaining = 100_000;
@@ -346,17 +357,14 @@ boostButton.addEventListener("click", async () => {
     boostButton.disabled = false;
   }
 });
-let ideaSubmitting = false;
-document.querySelector("#idea-form").addEventListener("submit", async (event) => {
+async function submitIdea(event) {
   event.preventDefault();
   if (ideaSubmitting) return;
-  const input = document.querySelector("#idea");
-  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
-  const idea = input.value.trim();
+  const idea = ideaInput.value.trim();
   if (!idea) return;
   ideaSubmitting = true;
-  submitButton.disabled = true;
-  input.value = "";
+  ideaButton.disabled = true;
+  ideaInput.value = "";
   ideaStatus.textContent = `Adding: ${idea}`;
   try {
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -381,8 +389,25 @@ document.querySelector("#idea-form").addEventListener("submit", async (event) =>
     ideaStatus.textContent = "Could not add that idea. Please try again.";
   } finally {
     ideaSubmitting = false;
-    submitButton.disabled = false;
+    ideaButton.disabled = false;
   }
+}
+
+ideaButton.addEventListener("click", (event) => {
+  event.preventDefault();
+  void submitIdea(event);
+});
+ideaForm.addEventListener("submit", (event) => {
+  void submitIdea(event);
 });
 
-loadEngine();
+void loadEngine().catch((error) => {
+  console.error("Could not initialize SynapseCore.", error);
+  if (!engine) engine = new TypedArraySwarm();
+  engineKind = "fallback";
+  statusText.textContent = "Browser engine";
+  statusBadge?.classList.add("ready");
+  statusDot?.setAttribute("data-ready", "true");
+  refreshMetrics();
+  animate();
+});

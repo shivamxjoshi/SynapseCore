@@ -15,7 +15,7 @@
           <span class="brand-mark" aria-hidden="true">✳</span>
           <span>SynapseCore</span>
         </a>
-        <span class="status"><i id="status-dot"></i><span id="engine-status">Starting brain…</span></span>
+        <span id="status-badge" class="status"><i id="status-dot"></i><span id="engine-status">Starting brain…</span></span>
       </header>
 
       <section class="intro">
@@ -48,12 +48,12 @@
         <form id="idea-form">
           <label class="sr-only" for="idea">Feed a new idea</label>
           <input id="idea" maxlength="240" placeholder="Feed a new idea…" autocomplete="off">
-          <button type="submit" aria-label="Send idea">Add idea <span aria-hidden="true">↗</span></button>
+          <button id="idea-submit" type="submit" aria-label="Send idea">Add idea <span aria-hidden="true">↗</span></button>
         </form>
       </section>
       <p id="idea-status" class="idea-status" role="status" aria-live="polite"></p>
-      <footer><span id="source-status">Connecting to AetherVM…</span><span>Runs on your device · No account needed</span></footer>
+      <footer><span id="source-status">Connecting to AetherVM…</span><span>Runs on your device · No account needed · v3</span></footer>
     </main>
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./app.js?v=3"></script>
   </body>
 </html>
