@@ -1,6 +1,7 @@
 const statusText = document.querySelector("#engine-status");
 const statusBadge = document.querySelector(".status");
 const sourceStatus = document.querySelector("#source-status");
+const ideaStatus = document.querySelector("#idea-status");
 const metricsNodes = {
   fired: document.querySelector("#fired"),
   ops: document.querySelector("#ops"),
@@ -14,6 +15,9 @@ const boostButton = document.querySelector("#boost");
 let engine;
 let engineKind = "fallback";
 let displayedInsights = "";
+let conceptNames = [];
+let recentDiscoveries = [];
+let ideaStatusTimer;
 
 class TypedArraySwarm {
   constructor() {
@@ -32,19 +36,13 @@ class TypedArraySwarm {
     this.steps = 0;
   }
   feed(idea) {
-    if (!idea.trim()) return;
-    this.signal = hashVector(idea);
-    this.nodes.push({ bits: this.signal.slice(), label: idea.slice(0, 80), weight: 0.65, threshold: 0.22 });
+    const label = idea.trim();
+    if (!label) return;
+    this.signal = hashVector(label);
+    this.nodes.push({ bits: this.signal.slice(), label: label.slice(0, 80), weight: 0.65, threshold: 0.22 });
   }
-  ingest(json) {
-    const texts = [];
-    const visit = (value) => {
-      if (typeof value === "string" && value.trim().length >= 12) texts.push(value.trim());
-      else if (Array.isArray(value)) value.forEach(visit);
-      else if (value && typeof value === "object") Object.values(value).forEach(visit);
-    };
-    visit(json);
-    [...new Set(texts)].slice(0, 128).forEach((text) => this.feed(text));
+  feed_idea(idea) {
+    this.feed(idea);
   }
   step(iterations) {
     const started = performance.now();
@@ -99,7 +97,6 @@ class TypedArraySwarm {
       insights: this.insights,
     });
   }
-  ingest_live_state_json(json) { this.ingest(JSON.parse(json)); }
 }
 
 function hashVector(text) {
@@ -155,9 +152,19 @@ async function loadLiveState() {
   try {
     const response = await fetch("https://shivamxjoshi.github.io/AetherVM/live_state.json", { cache: "no-store" });
     if (!response.ok) throw new Error(`Upstream returned ${response.status}`);
-    const data = await response.text();
-    const count = engine.ingest_live_state_json(data);
+    const data = await response.json();
+    conceptNames = extractConcepts(data);
+    for (const concept of conceptNames) engine.feed_idea(concept);
+    if (conceptNames.length) {
+      recentDiscoveries = conceptNames.slice(0, 3).map((concept) => ({
+        text: `AetherVM knowledge added: ${concept}`,
+        confidence: 1,
+      }));
+    }
+    const count = conceptNames.length;
     sourceStatus.textContent = `Connected to AetherVM · ${count} live knowledge items`;
+    refreshMetrics();
+    drawNetwork(performance.now());
   } catch (error) {
     sourceStatus.textContent = "AetherVM is not reachable right now · Your ideas still work";
     console.info("AetherVM live state is unavailable.", error);
@@ -170,18 +177,21 @@ function refreshMetrics() {
   metricsNodes.ops.textContent = Number(metrics.ops_per_second).toLocaleString(undefined, { maximumFractionDigits: 0 });
   metricsNodes.synapses.textContent = Number(metrics.active_synapses).toLocaleString();
   metricsNodes.gain.textContent = `${Number(metrics.self_improvement_score).toFixed(1)}%`;
-  const serialized = JSON.stringify(metrics.insights ?? []);
+  const discovered = (metrics.insights ?? []).filter((insight) =>
+    !/seed pattern\s+\d+/i.test(insight.text),
+  );
+  const insightItems = [...recentDiscoveries, ...discovered].slice(0, 8);
+  const serialized = JSON.stringify(insightItems);
   if (serialized !== displayedInsights) {
     displayedInsights = serialized;
     insightBox.replaceChildren();
-    const items = metrics.insights ?? [];
-    if (!items.length) {
+    if (!insightItems.length) {
       const empty = document.createElement("p");
       empty.className = "empty-state";
       empty.textContent = "The swarm is looking for a new connection. Give it an idea to get started.";
       insightBox.append(empty);
     } else {
-      items.slice().reverse().forEach((insight) => {
+      insightItems.forEach((insight) => {
         const article = document.createElement("article");
         article.className = "insight";
         article.append(document.createTextNode(insight.text));
@@ -194,12 +204,74 @@ function refreshMetrics() {
   }
 }
 
+const conceptFields = [
+  "name", "title", "concept", "label", "claim", "statement", "insight",
+  "subject", "summary", "text", "description", "content",
+];
+const graphFields = new Set([
+  "causalgraph", "causalchain", "nodes", "claims", "cycles", "history",
+  "verifiedclaims", "verifiedclaim", "knowledge", "insights",
+]);
+
+function extractConcepts(data) {
+  const concepts = new Set();
+  const visited = new WeakSet();
+  const normalizeField = (field) => field.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const add = (value) => {
+    if (typeof value !== "string") return;
+    const text = value.replace(/\s+/g, " ").trim();
+    if (text.length >= 3 && text.length <= 240) concepts.add(text);
+  };
+  const visit = (value, inKnowledgeField = false) => {
+    if (typeof value === "string") {
+      if (inKnowledgeField) add(value);
+      return;
+    }
+    if (!value || typeof value !== "object" || visited.has(value)) return;
+    visited.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === "string" && inKnowledgeField) add(item);
+        else visit(item, inKnowledgeField);
+      }
+      return;
+    }
+
+    const fields = new Map(
+      Object.entries(value).map(([key, child]) => [normalizeField(key), child]),
+    );
+    const label = conceptFields
+      .map((field) => fields.get(field))
+      .find((candidate) => typeof candidate === "string" && candidate.trim());
+    if (label) add(label);
+    else if (inKnowledgeField) {
+      const fallback = fields.get("id");
+      if (typeof fallback === "string") add(fallback);
+    }
+
+    for (const [key, child] of Object.entries(value)) {
+      const field = normalizeField(key);
+      if (child && typeof child === "object") {
+        visit(child, inKnowledgeField || graphFields.has(field));
+      }
+    }
+  };
+
+  visit(data);
+  return [...concepts].slice(0, 128);
+}
+
 const points = Array.from({ length: 54 }, (_, index) => ({
   x: 0.06 + ((index * 0.61803398875) % 0.88),
   y: 0.12 + ((index * 0.38196601125) % 0.76),
   phase: index * 0.67,
 }));
 function animate(now = 0) {
+  drawNetwork(now);
+  requestAnimationFrame(animate);
+}
+
+function drawNetwork(now = 0) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
@@ -214,6 +286,13 @@ function animate(now = 0) {
     y: point.y * height + Math.cos(now / 2100 + point.phase) * 4,
     phase: point.phase,
   }));
+  const conceptNodes = conceptNames.slice(-12).map((name, index, visible) => ({
+    x: width * (0.12 + ((index + 1) / (visible.length + 1)) * 0.76),
+    y: height * (0.23 + (index % 2) * 0.52),
+    phase: index * 1.7,
+    label: name,
+  }));
+  nodes.push(...conceptNodes);
   for (let i = 0; i < nodes.length; i += 1) {
     for (let j = i + 1; j < nodes.length; j += 1) {
       const dx = nodes[i].x - nodes[j].x;
@@ -231,15 +310,22 @@ function animate(now = 0) {
   }
   for (const node of nodes) {
     const glow = (Math.sin(now / 350 + node.phase) + 1) / 2;
-    context.fillStyle = `rgba(98, 228, 215, ${0.42 + glow * 0.58})`;
+    context.fillStyle = node.label
+      ? `rgba(255, 202, 119, ${0.55 + glow * 0.45})`
+      : `rgba(98, 228, 215, ${0.42 + glow * 0.58})`;
     context.shadowColor = "#62e4d7";
     context.shadowBlur = 4 + glow * 9;
     context.beginPath();
     context.arc(node.x, node.y, 1.5 + glow * 1.4, 0, Math.PI * 2);
     context.fill();
+    if (node.label) {
+      context.shadowBlur = 0;
+      context.fillStyle = "#f4d9a8";
+      context.font = "10px system-ui, sans-serif";
+      context.fillText(node.label.slice(0, 25), node.x + 7, node.y - 7);
+    }
   }
   context.shadowBlur = 0;
-  requestAnimationFrame(animate);
 }
 
 boostButton.addEventListener("click", async () => {
@@ -260,13 +346,43 @@ boostButton.addEventListener("click", async () => {
     boostButton.disabled = false;
   }
 });
-document.querySelector("#idea-form").addEventListener("submit", (event) => {
+let ideaSubmitting = false;
+document.querySelector("#idea-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (ideaSubmitting) return;
   const input = document.querySelector("#idea");
-  if (!input.value.trim()) return;
-  engine.feed_idea(input.value.trim());
+  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+  const idea = input.value.trim();
+  if (!idea) return;
+  ideaSubmitting = true;
+  submitButton.disabled = true;
   input.value = "";
-  refreshMetrics();
+  ideaStatus.textContent = `Adding: ${idea}`;
+  try {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    engine.feed_idea(idea);
+    conceptNames.push(idea);
+    conceptNames = [...new Set(conceptNames)].slice(-128);
+    engine.step(512);
+    if (engineKind === "fallback") engine.discover();
+    recentDiscoveries = [{
+      text: `New idea added: ${idea}. The swarm is looking for related patterns.`,
+      confidence: 1,
+    }, ...recentDiscoveries].slice(0, 4);
+    ideaStatus.textContent = `Injected: ${idea}`;
+    window.clearTimeout(ideaStatusTimer);
+    ideaStatusTimer = window.setTimeout(() => {
+      ideaStatus.textContent = "";
+    }, 3500);
+    refreshMetrics();
+    drawNetwork(performance.now());
+  } catch (error) {
+    console.error("Could not inject the idea into the swarm.", error);
+    ideaStatus.textContent = "Could not add that idea. Please try again.";
+  } finally {
+    ideaSubmitting = false;
+    submitButton.disabled = false;
+  }
 });
 
 loadEngine();
