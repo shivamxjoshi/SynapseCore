@@ -216,7 +216,7 @@ function refreshMetrics() {
 
 const conceptFields = [
   "name", "title", "concept", "label", "claim", "statement", "insight",
-  "subject", "summary", "text", "description", "content",
+  "subject", "summary", "text", "description", "content", "topic",
 ];
 const graphFields = new Set([
   "causalgraph", "causalchain", "nodes", "claims", "cycles", "history",
@@ -225,49 +225,106 @@ const graphFields = new Set([
 
 function extractConcepts(data) {
   const concepts = new Set();
-  const visited = new WeakSet();
   const normalizeField = (field) => field.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const idLabels = new Map();
+  const isHash = (value) => /^[a-f0-9]{12,}$/i.test(value);
+  const isInternalId = (value) => /^edge:/i.test(value) || isHash(value);
   const add = (value) => {
     if (typeof value !== "string") return;
     const text = value.replace(/\s+/g, " ").trim();
-    if (text.length >= 3 && text.length <= 240) concepts.add(text);
+    if (text.length >= 3 && text.length <= 240 && !isInternalId(text)) concepts.add(text);
   };
-  const visit = (value, inKnowledgeField = false) => {
-    if (typeof value === "string") {
-      if (inKnowledgeField) add(value);
-      return;
-    }
-    if (!value || typeof value !== "object" || visited.has(value)) return;
-    visited.add(value);
+  const walk = (value, callback) => {
+    if (!value || typeof value !== "object") return;
     if (Array.isArray(value)) {
-      for (const item of value) {
-        if (typeof item === "string" && inKnowledgeField) add(item);
-        else visit(item, inKnowledgeField);
-      }
+      value.forEach((item) => walk(item, callback));
       return;
     }
+    callback(value);
+    Object.values(value).forEach((child) => walk(child, callback));
+  };
 
+  const recordLabel = (record) => {
     const fields = new Map(
-      Object.entries(value).map(([key, child]) => [normalizeField(key), child]),
+      Object.entries(record).map(([key, value]) => [normalizeField(key), value]),
     );
-    const label = conceptFields
+    return conceptFields
       .map((field) => fields.get(field))
       .find((candidate) => typeof candidate === "string" && candidate.trim());
-    if (label) add(label);
-    else if (inKnowledgeField) {
-      const fallback = fields.get("id");
-      if (typeof fallback === "string") add(fallback);
-    }
+  };
 
+  walk(data, (record) => {
+    const label = recordLabel(record);
+    if (!label || isInternalId(label.trim())) return;
+    for (const [key, value] of Object.entries(record)) {
+      if (["id", "_id", "nodeid", "edgeid", "hash", "nodehash", "key"]
+        .includes(normalizeField(key)) && typeof value === "string") {
+        idLabels.set(value, label.trim());
+      }
+    }
+  });
+
+  const describeEdgeId = (value) => {
+    if (idLabels.has(value)) return idLabels.get(value);
+    if (!/^edge:/i.test(value)) return null;
+    const parts = value.split(":").slice(1).filter((part) => part && !/^\d+$/.test(part));
+    const terms = [];
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index];
+      const next = parts[index + 1];
+      if (next && isHash(next) && idLabels.has(next)) {
+        terms.push(idLabels.get(next));
+        index += 1;
+        continue;
+      }
+      if (idLabels.has(part)) {
+        terms.push(idLabels.get(part));
+      } else if (!isHash(part)) {
+        terms.push(part.replace(/[_-]+/g, " ").replace(/\b[a-z]/g, (letter) => letter.toUpperCase()));
+      }
+    }
+    return terms.length >= 2 ? `${terms[0]} -> ${terms[terms.length - 1]}` : null;
+  };
+  const cleanLabel = (value) => {
+    const text = value.replace(/\s+/g, " ").trim();
+    return isInternalId(text) ? describeEdgeId(text) : text;
+  };
+
+  const collect = (value, inKnowledgeField = false) => {
+    if (typeof value === "string") {
+      if (inKnowledgeField) {
+        const label = cleanLabel(value);
+        if (label) add(label);
+      }
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      value.forEach((item) => collect(item, inKnowledgeField));
+      return;
+    }
+    const label = recordLabel(value);
+    if (label) {
+      const clean = cleanLabel(label);
+      if (clean) add(clean);
+    } else if (inKnowledgeField) {
+      const id = value.id ?? value._id;
+      if (typeof id === "string") {
+        const clean = cleanLabel(id);
+        if (clean) add(clean);
+      }
+    }
     for (const [key, child] of Object.entries(value)) {
-      const field = normalizeField(key);
       if (child && typeof child === "object") {
-        visit(child, inKnowledgeField || graphFields.has(field));
+        collect(child, inKnowledgeField || graphFields.has(normalizeField(key)));
+      } else if (typeof child === "string" && inKnowledgeField) {
+        const clean = cleanLabel(child);
+        if (clean) add(clean);
       }
     }
   };
 
-  visit(data);
+  collect(data);
   return [...concepts].slice(0, 128);
 }
 
@@ -329,7 +386,7 @@ function drawNetwork(now = 0) {
     context.beginPath();
     context.arc(node.x, node.y, 1.5 + glow * 1.4, 0, Math.PI * 2);
     context.fill();
-    if (node.label) {
+    if (node.label && width >= 600) {
       context.shadowBlur = 0;
       context.fillStyle = "#f4d9a8";
       context.font = "10px system-ui, sans-serif";
