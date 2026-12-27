@@ -1,0 +1,69 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e8f1f8;
+  background: #07111b;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --muted: #8ca2b4;
+  --cyan: #62e4d7;
+  --panel: #0c1a27;
+  --line: #183143;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: radial-gradient(ellipse at 50% -20%, #12324a 0, #07111b 55%); }
+.shell { max-width: 1080px; margin: auto; padding: 22px 24px 32px; }
+.topbar, .brand, .status, .panel-heading, .controls, footer { display: flex; align-items: center; justify-content: space-between; }
+.brand { gap: 10px; text-decoration: none; color: inherit; font-size: 15px; font-weight: 750; letter-spacing: .02em; }
+.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; color: #06121a; background: var(--cyan); border-radius: 9px; font-size: 20px; }
+.status { gap: 8px; color: var(--muted); font-size: 12px; }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: #f0bf68; box-shadow: 0 0 12px currentColor; }
+.status.ready i { background: var(--cyan); }
+.intro { padding: 62px 0 35px; }
+.eyebrow { margin: 0 0 9px; color: var(--cyan); font-size: 10px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; }
+h1 { margin: 0; font-size: clamp(40px, 7vw, 68px); line-height: .99; letter-spacing: -.055em; }
+h1 span { color: #89a8bd; }
+.subhead { margin: 15px 0 0; color: var(--muted); font-size: 14px; }
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.metric, .network-panel, .discovery-panel { border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, #0d1d2b, #0a1722); }
+.metric { min-width: 0; padding: 17px 18px; }
+.metric span, .metric small { display: block; color: var(--muted); }
+.metric span { min-height: 16px; font-size: 11px; }
+.metric strong { display: block; margin: 9px 0 3px; font-size: clamp(24px, 4vw, 34px); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.metric small { font-size: 10px; }
+.network-panel { margin-top: 16px; padding: 19px 20px 10px; }
+.panel-heading { align-items: flex-start; }
+h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+.live-pill { margin-top: 3px; padding: 5px 8px; color: var(--cyan); background: #123333; border-radius: 99px; font-size: 9px; font-weight: 800; letter-spacing: .1em; }
+canvas { display: block; width: 100%; height: 240px; }
+.discovery-panel { margin-top: 14px; padding: 20px; }
+.insights { display: grid; gap: 9px; margin-top: 15px; }
+.insight, .empty-state { margin: 0; padding: 13px 15px; color: #c4d5e0; background: #102331; border-radius: 9px; font-size: 13px; line-height: 1.5; }
+.insight { border-left: 2px solid var(--cyan); }
+.insight small { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; }
+.empty-state { color: var(--muted); }
+.controls { gap: 12px; margin-top: 14px; }
+button, input { font: inherit; }
+.boost-button, form button { border: 0; border-radius: 9px; cursor: pointer; font-weight: 700; }
+.boost-button { flex: 0 0 auto; padding: 13px 16px; color: #06131a; background: var(--cyan); }
+.boost-button span { margin-left: 5px; opacity: .7; font-size: 10px; }
+.boost-button:disabled { opacity: .65; cursor: wait; }
+form { display: flex; flex: 1; gap: 8px; min-width: 0; }
+input { width: 100%; min-width: 0; padding: 13px 14px; color: #e8f1f8; background: #0c1a27; border: 1px solid var(--line); border-radius: 9px; outline: none; }
+input:focus { border-color: #3c9c9b; }
+form button { padding: 0 15px; color: #dceaf2; background: #173144; white-space: nowrap; }
+footer { gap: 12px; padding: 22px 2px 0; color: #72889a; font-size: 10px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+@media (max-width: 680px) {
+  .shell { padding: 17px 15px 25px; }
+  .intro { padding: 48px 0 27px; }
+  .metrics { grid-template-columns: repeat(2, 1fr); gap: 9px; }
+  .metric { padding: 14px; }
+  .metric span { font-size: 10px; }
+  canvas { height: 200px; }
+  .controls { align-items: stretch; flex-direction: column; }
+  .boost-button { min-height: 46px; }
+  form { min-height: 46px; }
+  footer { align-items: flex-start; flex-direction: column; }
+}

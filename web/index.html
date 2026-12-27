@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#07111b">
+    <meta name="description" content="A live, browser-based neural swarm built with Rust and WebAssembly.">
+    <title>SynapseCore — Neural Swarm</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="SynapseCore home">
+          <span class="brand-mark" aria-hidden="true">✳</span>
+          <span>SynapseCore</span>
+        </a>
+        <span class="status"><i id="status-dot"></i><span id="engine-status">Starting brain…</span></span>
+      </header>
+
+      <section class="intro">
+        <p class="eyebrow">A brain that learns as it runs</p>
+        <h1>Ideas connect.<br><span>Patterns emerge.</span></h1>
+        <p class="subhead">A small learning swarm, running right here in your browser.</p>
+      </section>
+
+      <section class="metrics" aria-label="Live brain activity">
+        <article class="metric"><span>Neurons Fired</span><strong id="fired">0</strong><small>total signals</small></article>
+        <article class="metric"><span>Ops / Sec</span><strong id="ops">0</strong><small>work each second</small></article>
+        <article class="metric"><span>Active Synapses</span><strong id="synapses">0</strong><small>live connections</small></article>
+        <article class="metric"><span>Self-Improvement Gain</span><strong id="gain">0%</strong><small>reinforcement activity</small></article>
+      </section>
+
+      <section class="network-panel" aria-label="Animated neural network">
+        <div class="panel-heading"><div><p class="eyebrow">Live activity</p><h2>The swarm</h2></div><span class="live-pill">LIVE</span></div>
+        <canvas id="network" aria-label="Glowing nodes and pulsing neural connections"></canvas>
+      </section>
+
+      <section class="discovery-panel">
+        <div class="panel-heading"><div><p class="eyebrow">Fresh connections</p><h2>What The Brain Just Discovered</h2></div></div>
+        <div id="insights" class="insights" aria-live="polite">
+          <p class="empty-state">The swarm is looking for a new connection. Give it an idea to get started.</p>
+        </div>
+      </section>
+
+      <section class="controls" aria-label="Teach the swarm">
+        <button id="boost" class="boost-button" type="button">Boost Swarm <span>100K Cycles</span></button>
+        <form id="idea-form">
+          <label class="sr-only" for="idea">Feed a new idea</label>
+          <input id="idea" maxlength="240" placeholder="Feed a new idea…" autocomplete="off">
+          <button type="submit" aria-label="Send idea">Add idea <span aria-hidden="true">↗</span></button>
+        </form>
+      </section>
+      <footer><span id="source-status">Connecting to AetherVM…</span><span>Runs on your device · No account needed</span></footer>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,272 @@
+const statusText = document.querySelector("#engine-status");
+const statusBadge = document.querySelector(".status");
+const sourceStatus = document.querySelector("#source-status");
+const metricsNodes = {
+  fired: document.querySelector("#fired"),
+  ops: document.querySelector("#ops"),
+  synapses: document.querySelector("#synapses"),
+  gain: document.querySelector("#gain"),
+};
+const canvas = document.querySelector("#network");
+const context = canvas.getContext("2d");
+const insightBox = document.querySelector("#insights");
+const boostButton = document.querySelector("#boost");
+let engine;
+let engineKind = "fallback";
+let displayedInsights = "";
+
+class TypedArraySwarm {
+  constructor() {
+    this.signal = hashVector("SynapseCore neural swarm");
+    this.nodes = Array.from({ length: 48 }, (_, index) => ({
+      bits: hashVector(`seed pattern ${index}`),
+      label: `seed pattern ${index + 1}`,
+      weight: 0.5,
+      threshold: 0.22,
+    }));
+    this.fired = 0;
+    this.ops = 0;
+    this.gain = 0;
+    this.pruned = 0;
+    this.insights = [];
+    this.steps = 0;
+  }
+  feed(idea) {
+    if (!idea.trim()) return;
+    this.signal = hashVector(idea);
+    this.nodes.push({ bits: this.signal.slice(), label: idea.slice(0, 80), weight: 0.65, threshold: 0.22 });
+  }
+  ingest(json) {
+    const texts = [];
+    const visit = (value) => {
+      if (typeof value === "string" && value.trim().length >= 12) texts.push(value.trim());
+      else if (Array.isArray(value)) value.forEach(visit);
+      else if (value && typeof value === "object") Object.values(value).forEach(visit);
+    };
+    visit(json);
+    [...new Set(texts)].slice(0, 128).forEach((text) => this.feed(text));
+  }
+  step(iterations) {
+    const started = performance.now();
+    for (let cycle = 0; cycle < iterations; cycle += 1) {
+      for (let index = 0; index < this.nodes.length; index += 1) {
+        const node = this.nodes[index];
+        const neighbor = this.nodes[(index + 1) % this.nodes.length];
+        const activation = 0.7 * similarity(node.bits, this.signal) + 0.3 * similarity(node.bits, neighbor.bits);
+        if (activation * node.weight >= node.threshold) {
+          this.fired += 1;
+          node.bits = majority3(node.bits, this.signal, neighbor.bits);
+          node.weight = Math.min(1, node.weight + 0.000005);
+          node.threshold = Math.max(0.2, node.threshold * 0.999995);
+        } else {
+          node.weight = Math.max(0, node.weight - 0.000002);
+        }
+        if (node.weight < 0.05) {
+          node.weight = 0.1;
+          node.threshold = Math.min(0.8, node.threshold + 0.01);
+          this.pruned += 1;
+        }
+      }
+      this.steps += 1;
+      if (this.steps % 512 === 0) this.discover();
+    }
+    this.ops = iterations * this.nodes.length / Math.max(0.000001, (performance.now() - started) / 1000);
+    this.gain = this.nodes.reduce((total, node) => total + Math.max(0, Math.min(100, (node.weight - 0.5) * 200)), 0) / this.nodes.length;
+  }
+  discover() {
+    let best;
+    for (let left = 0; left < this.nodes.length; left += 1) {
+      for (let right = left + 1; right < this.nodes.length; right += 1) {
+        const score = similarity(this.nodes[left].bits, this.nodes[right].bits);
+        if (score >= 0.72 && (!best || score > best.score)) best = { left, right, score };
+      }
+    }
+    if (!best) return;
+    const text = `A shared pattern is forming between “${this.nodes[best.left].label}” and “${this.nodes[best.right].label}”.`;
+    if (this.insights.at(-1)?.text !== text) {
+      this.insights.push({ text, confidence: best.score });
+      this.insights = this.insights.slice(-8);
+    }
+  }
+  telemetry_json() {
+    return JSON.stringify({
+      neurons_fired_total: this.fired,
+      ops_per_second: this.ops,
+      active_synapses: this.nodes.filter((node) => node.weight >= 0.05).length,
+      self_improvement_score: this.gain,
+      pruned_synapses: this.pruned,
+      neuron_count: this.nodes.length,
+      insights: this.insights,
+    });
+  }
+  ingest_live_state_json(json) { this.ingest(JSON.parse(json)); }
+}
+
+function hashVector(text) {
+  const vector = new Uint32Array(32);
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) {
+    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+    const bit = hash % 1024;
+    vector[bit >>> 5] |= 1 << (bit & 31);
+  }
+  for (let index = 0; index < vector.length; index += 1) {
+    if (vector[index] === 0) vector[index] = 1 << ((hash + index + 1) & 31);
+  }
+  return vector;
+}
+function popcount(value) {
+  let bits = value >>> 0;
+  bits -= (bits >>> 1) & 0x55555555;
+  bits = (bits & 0x33333333) + ((bits >>> 2) & 0x33333333);
+  return (((bits + (bits >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
+function similarity(left, right) {
+  let distance = 0;
+  for (let index = 0; index < 32; index += 1) distance += popcount(left[index] ^ right[index]);
+  return 1 - distance / 1024;
+}
+function majority3(a, b, c) {
+  const result = new Uint32Array(32);
+  for (let index = 0; index < 32; index += 1) result[index] = (a[index] & b[index]) | (a[index] & c[index]) | (b[index] & c[index]);
+  return result;
+}
+
+async function loadEngine() {
+  try {
+    const wasm = await import("./pkg/synapse_core.js");
+    await wasm.default();
+    engine = new wasm.WasmNeuralEngine();
+    engineKind = "wasm";
+    statusText.textContent = "Rust + WebAssembly";
+  } catch (error) {
+    engine = new TypedArraySwarm();
+    engineKind = "fallback";
+    statusText.textContent = "Browser engine";
+    console.info("WebAssembly bundle unavailable; using the typed-array engine.", error);
+  }
+  statusBadge.classList.add("ready");
+  await loadLiveState();
+  refreshMetrics();
+  animate();
+}
+
+async function loadLiveState() {
+  try {
+    const response = await fetch("https://shivamxjoshi.github.io/AetherVM/live_state.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(`Upstream returned ${response.status}`);
+    const data = await response.text();
+    const count = engine.ingest_live_state_json(data);
+    sourceStatus.textContent = `Connected to AetherVM · ${count} live knowledge items`;
+  } catch (error) {
+    sourceStatus.textContent = "AetherVM is not reachable right now · Your ideas still work";
+    console.info("AetherVM live state is unavailable.", error);
+  }
+}
+
+function refreshMetrics() {
+  const metrics = JSON.parse(engine.telemetry_json());
+  metricsNodes.fired.textContent = Number(metrics.neurons_fired_total).toLocaleString();
+  metricsNodes.ops.textContent = Number(metrics.ops_per_second).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  metricsNodes.synapses.textContent = Number(metrics.active_synapses).toLocaleString();
+  metricsNodes.gain.textContent = `${Number(metrics.self_improvement_score).toFixed(1)}%`;
+  const serialized = JSON.stringify(metrics.insights ?? []);
+  if (serialized !== displayedInsights) {
+    displayedInsights = serialized;
+    insightBox.replaceChildren();
+    const items = metrics.insights ?? [];
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty-state";
+      empty.textContent = "The swarm is looking for a new connection. Give it an idea to get started.";
+      insightBox.append(empty);
+    } else {
+      items.slice().reverse().forEach((insight) => {
+        const article = document.createElement("article");
+        article.className = "insight";
+        article.append(document.createTextNode(insight.text));
+        const confidence = document.createElement("small");
+        confidence.textContent = `Pattern confidence · ${Math.round(insight.confidence * 100)}%`;
+        article.append(confidence);
+        insightBox.append(article);
+      });
+    }
+  }
+}
+
+const points = Array.from({ length: 54 }, (_, index) => ({
+  x: 0.06 + ((index * 0.61803398875) % 0.88),
+  y: 0.12 + ((index * 0.38196601125) % 0.76),
+  phase: index * 0.67,
+}));
+function animate(now = 0) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const nodes = points.map((point) => ({
+    x: point.x * width + Math.sin(now / 1700 + point.phase) * 4,
+    y: point.y * height + Math.cos(now / 2100 + point.phase) * 4,
+    phase: point.phase,
+  }));
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const dx = nodes[i].x - nodes[j].x;
+      const dy = nodes[i].y - nodes[j].y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > 92) continue;
+      const pulse = (Math.sin(now / 450 + nodes[i].phase + nodes[j].phase) + 1) / 2;
+      context.strokeStyle = `rgba(98, 228, 215, ${(1 - distance / 92) * (0.08 + pulse * 0.22)})`;
+      context.lineWidth = 0.7 + pulse * 0.6;
+      context.beginPath();
+      context.moveTo(nodes[i].x, nodes[i].y);
+      context.lineTo(nodes[j].x, nodes[j].y);
+      context.stroke();
+    }
+  }
+  for (const node of nodes) {
+    const glow = (Math.sin(now / 350 + node.phase) + 1) / 2;
+    context.fillStyle = `rgba(98, 228, 215, ${0.42 + glow * 0.58})`;
+    context.shadowColor = "#62e4d7";
+    context.shadowBlur = 4 + glow * 9;
+    context.beginPath();
+    context.arc(node.x, node.y, 1.5 + glow * 1.4, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.shadowBlur = 0;
+  requestAnimationFrame(animate);
+}
+
+boostButton.addEventListener("click", async () => {
+  boostButton.disabled = true;
+  const original = boostButton.innerHTML;
+  let remaining = 100_000;
+  try {
+    while (remaining > 0) {
+      const batch = Math.min(remaining, 1_000);
+      engine.step(batch);
+      remaining -= batch;
+      refreshMetrics();
+      boostButton.innerHTML = `Boosting… ${Math.round((100_000 - remaining) / 1_000)}K`;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  } finally {
+    boostButton.innerHTML = original;
+    boostButton.disabled = false;
+  }
+});
+document.querySelector("#idea-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = document.querySelector("#idea");
+  if (!input.value.trim()) return;
+  engine.feed_idea(input.value.trim());
+  input.value = "";
+  refreshMetrics();
+});
+
+loadEngine();
